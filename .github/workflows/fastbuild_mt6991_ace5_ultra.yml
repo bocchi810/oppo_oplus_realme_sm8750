@@ -566,10 +566,13 @@ jobs:
 
       - name: 导出本次 .config（诊断用）
         if: always()
+        run: cp kernel_workspace/common/out/.config build-config.txt
+      - name: 上传本次 .config
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-config
-          path: kernel_workspace/common/out/.config
+          path: build-config.txt
           if-no-files-found: ignore
 
       - name: 构建内核
