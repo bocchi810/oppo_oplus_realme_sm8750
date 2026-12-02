@@ -14,6 +14,9 @@ name: (MT6991) 一加 Ace 5 至尊版 6.6.118 OKI 内核构建
 # 3. 天玑专用差异：
 #    - 不开启 CONFIG_BPF_STREAM_PARSER（MTK 会导致 WiFi/蓝牙异常，见 cctv18 提交 44557eb）
 #    - lz4 补丁追加 001-lz4-clearMake.patch（MTK 源码 lib/Makefile 布局差异）
+#    - SUSFS 使用 simonpunk 上游（vendored 到本仓库 susfs/），不再回退 KernelSU 版本
+#    - 支持 BBRv3（bbr3_enable，补丁为 MT6991 专用版）
+#    - 本源码已自带 sched_ext（CONFIG_SCHED_CLASS_EXT=y + SCHED_EXT=7），无需额外移植
 #    - 内置 hybridswap 空指针守卫（MT6991 oplus_bsp_hybridswap 在 stat==NULL 时写 NULL+0x18）
 # 4. 换机或 OTA 升级后：用 tools/kmi-info.sh 读出新的 uname -r，改 env KERNEL_NAME、
 #    source_branch、sub_level 三处即可。
@@ -54,7 +57,7 @@ on:
           - 'ksu'
           - 'none'
       ksu_ref:
-        description: '可选：钉住原版 KernelSU 的提交/标签（仅 ksu_type=KSU；留空跟随 main，开 susfs 时自动回退兼容提交）'
+        description: '可选：钉住原版 KernelSU 的提交/标签（仅 ksu_type=KSU；留空跟随最新 main，不再自动回退）'
         required: false
         type: string
         default: ''
@@ -64,7 +67,7 @@ on:
         type: boolean
         default: 'true'
       lz4_enable:
-        description: '是否尝试 lz4 1.10.0 + zstd 1.5.7 补丁(天玑 6.6.118 上 lz4 补丁套不上，会自动跳过保留官方 lz4)'
+        description: '是否安装 lz4 1.10.0 + zstd 1.5.7 补丁(已按 6.6.118 源码重建补丁，天玑树可正常套用)'
         required: true
         type: boolean
         default: 'false'
@@ -87,6 +90,11 @@ on:
           - 'false'
           - 'true'
           - 'default'
+      bbr3_enable:
+        description: '是否启用 BBRv3 拥塞控制(用 Google BBRv3 替换 BBRv1；设默认仍需 bbr_enable=default)'
+        required: true
+        type: boolean
+        default: 'false'
       droidspaces_enable:
         description: 'Droidspaces 容器支持(false/standard/extend)'
         required: true
@@ -289,11 +297,8 @@ jobs:
             patch -p2 -N -F 3 < apk_sign.patch || true
           else
             echo "正在配置原版 KernelSU ..."
+            # 不再强制回退：SUSFS 已切到 simonpunk 上游补丁，可直接配最新 main
             KSU_REF="${{ github.event.inputs.ksu_ref }}"
-            if [[ -z "$KSU_REF" && "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
-              KSU_REF="9f5966b4d534869fd72a79b3c6ea602e5eae3022"
-              echo "susfs 开启，KernelSU 回退到兼容提交 $KSU_REF"
-            fi
             if [ -z "$KSU_REF" ]; then KSU_REF=main; fi
             curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/$KSU_REF/kernel/setup.sh" | bash -s "$KSU_REF"
             cd ./KernelSU
@@ -310,21 +315,25 @@ jobs:
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
         run: |
           cd kernel_workspace
-          git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}
-          wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
-          cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
-          cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
-          cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+          SUSFS_BASE="https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/susfs"
+          echo "正在应用 simonpunk 上游 SUSFS（gki-android15-6.6）..."
+          wget -q "$SUSFS_BASE/50_add_susfs_in_gki-android15-6.6.patch" -O ./common/50_add_susfs.patch
+          wget -q "$SUSFS_BASE/fs/susfs.c" -O ./common/fs/susfs.c
+          wget -q "$SUSFS_BASE/include/linux/susfs.h" -O ./common/include/linux/susfs.h
+          wget -q "$SUSFS_BASE/include/linux/susfs_def.h" -O ./common/include/linux/susfs_def.h
+          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
           cd ./common
-          patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || echo "::warning::SUSFS 主补丁存在 fuzz/失败，见上方输出"
-          patch -p1 -N -F 3 < 69_hide_stuff.patch || echo "::warning::69_hide_stuff 未完全套上"
+          echo "--- SUSFS 内核补丁校验 ---"
+          patch -p1 --dry-run < 50_add_susfs.patch
+          patch -p1 < 50_add_susfs.patch
+          patch -N -p1 -F 3 < 69_hide_stuff.patch || echo "::warning::69_hide_stuff 未完全套上"
           test -f include/linux/susfs.h || { echo "::error::SUSFS 未生效（缺 include/linux/susfs.h）"; exit 1; }
           grep -q "susfs" fs/stat.c || { echo "::error::SUSFS 未挂进 fs/stat.c"; exit 1; }
           if [[ "${{ github.event.inputs.ksu_type }}" == "ksu" ]]; then
-            cp ../susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch ../KernelSU/
+            wget -q "$SUSFS_BASE/10_enable_susfs_for_ksu.patch" -O ../KernelSU/10_enable_susfs_for_ksu.patch
             cd ../KernelSU
             if ! patch -p1 -F 3 --dry-run < 10_enable_susfs_for_ksu.patch > /tmp/ksu_susfs_patch.log 2>&1; then
-              echo "::error::SUSFS 的 KernelSU 补丁套不上，拒绝产出半残内核"
+              echo "::error::SUSFS 的 KernelSU 补丁与当前 main 不兼容，拒绝产出半残内核；可改用 BakaSU 或把 ksu_ref 钉到兼容提交"
               grep -nE 'FAILED|does not apply' /tmp/ksu_susfs_patch.log || true
               exit 1
             fi
@@ -336,29 +345,20 @@ jobs:
         run: |
           cd kernel_workspace
           git clone --depth=1 https://github.com/$GITHUB_REPOSITORY.git -b $GITHUB_REF_NAME $GITHUB_ACTOR
-          cp ./$GITHUB_ACTOR/zram_patch/001-lz4.patch ./common/
+          cp ./$GITHUB_ACTOR/zram_patch/001-lz4-6.6.118.patch ./common/001-lz4.patch
           cp ./$GITHUB_ACTOR/zram_patch/001-lz4-clearMake.patch ./common/
           cp ./$GITHUB_ACTOR/zram_patch/lz4armv8.S ./common/lib
           cp ./$GITHUB_ACTOR/zram_patch/002-zstd.patch ./common/
           cd ./common
-          # 001-lz4.patch 按 SM8750 的 lib/lz4 布局生成；天玑 6.6.118 树上
-          # lib/lz4/lz4hc_compress.c 的删除 hunk 对不上（实测 git apply 报
-          # "打补丁失败：lib/lz4/lz4hc_compress.c:1"）。git apply 是原子操作，
-          # 失败时整棵树保持官方 lz4 原样，不会留下半套，所以这里只尝试不硬失败。
-          if git apply -p1 < 001-lz4.patch; then
-            echo "lz4 1.10.0 补丁已套用"
-            git apply -p1 < 001-lz4-clearMake.patch || echo "::warning::001-lz4-clearMake.patch 未套用"
-          else
-            echo "::warning::001-lz4.patch 不适用于天玑 6.6.118 源码（lib/lz4 布局差异），保留官方 lz4"
-          fi
+          # 001-lz4 已按 6.6.118 的 lib/lz4/lz4hc_compress.c（含 EXPORT_SYMBOL）重建删除块，
+          # 天玑与骁龙同源，git apply 可干净套用
+          git apply -p1 < 001-lz4.patch
+          grep -q "LZ4_FREESTANDING=1" lib/lz4/Makefile || { echo "::error::lz4 1.10.0 补丁未生效"; exit 1; }
+          echo "lz4 1.10.0 已应用"
+          git apply -p1 < 001-lz4-clearMake.patch || echo "::warning::001-lz4-clearMake.patch 未套用"
           patch -p1 -F 3 --batch --no-backup-if-mismatch < 002-zstd.patch || echo "::warning::002-zstd.patch 未完全套用"
           echo "--- 当前 lib/lz4 布局 ---"
-          ls lib/lz4/ | head -12
-          if [ -f lib/lz4/lz4.c ] && [ -f lib/lz4/lz4.h ]; then
-            echo "lz4: 1.10 布局（补丁生效）"
-          else
-            echo "::warning::lz4 保持官方布局（1.10 补丁未生效），不影响编译"
-          fi
+          ls lib/lz4/
 
       - name: 应用 LZ4KD 补丁
         if: inputs.lz4kd_enable
@@ -403,7 +403,14 @@ jobs:
           fi
           echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> "$DEF"
           sed -i 's/check_defconfig//' ./common/build.config.gki
-          echo "CONFIG_HEADERS_INSTALL=n" >> "$DEF"
+          # KSU preinit 需要 usr/include；上游 SUSFS 的 exec 钩子会调用 preinit 接口
+          if [[ "${{ github.event.inputs.susfs_enable }}" == "true" && "${{ github.event.inputs.ksu_type }}" != "none" ]]; then
+            sed -i '/^CONFIG_HEADERS_INSTALL=/d' "$DEF"
+            echo "CONFIG_HEADERS_INSTALL=y" >> "$DEF"
+          else
+            sed -i '/^CONFIG_HEADERS_INSTALL=/d' "$DEF"
+            echo "CONFIG_HEADERS_INSTALL=n" >> "$DEF"
+          fi
 
           cd common
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/cve-2026-43499-rtmutex-6.6.patch
@@ -440,6 +447,27 @@ jobs:
           else
             echo "CONFIG_DEFAULT_TCP_CONG=cubic" >> "$DEF"
           fi
+
+      - name: 启用 BBRv3 拥塞控制算法
+        if: inputs.bbr3_enable
+        run: |
+          echo "正在启用 BBRv3（Google BBRv3，天玑 6.6.118 适配）…"
+          cd kernel_workspace/common
+          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/bbr3-6.6.118-mt6991.patch
+          patch -p1 --dry-run < bbr3-6.6.118-mt6991.patch
+          patch -p1 < bbr3-6.6.118-mt6991.patch
+          rm -f bbr3-6.6.118-mt6991.patch
+          DEF=arch/arm64/configs/gki_defconfig
+          grep -q "^CONFIG_TCP_CONG_ADVANCED=" "$DEF" || echo "CONFIG_TCP_CONG_ADVANCED=y" >> "$DEF"
+          sed -i '/^CONFIG_TCP_CONG_BBR=/d' "$DEF"
+          echo "CONFIG_TCP_CONG_BBR=y" >> "$DEF"
+          if [[ "${{ github.event.inputs.bbr_enable }}" == "default" ]]; then
+            sed -i '/^CONFIG_DEFAULT_TCP_CONG=/d' "$DEF"
+            echo "CONFIG_DEFAULT_TCP_CONG=bbr" >> "$DEF"
+          fi
+          lines=$(wc -l < net/ipv4/tcp_bbr.c)
+          echo "tcp_bbr.c 行数: $lines"
+          [ "$lines" -gt 2000 ] || { echo "::error::BBRv3 未正确应用"; exit 1; }
 
       - name: Droidspaces 容器支持
         if: inputs.droidspaces_enable != 'false'
@@ -593,6 +621,8 @@ jobs:
           ls -lh out/arch/arm64/boot/Image
           test -f out/kernel/oplus_hybridswap_lpc_guard.o || { echo "::error::hybridswap 守卫未编入"; exit 1; }
           strings out/arch/arm64/boot/Image | grep -m1 "hybridswap-lpc-guard"
+          # 天玑 6.6.118 源码本身已带 sched_ext（CONFIG_SCHED_CLASS_EXT=y），这里确认它真的编进去了
+          nm out/vmlinux | grep -q "scx_ops_enable" && echo "sched_ext(SCX) 已编入内核镜像" || echo "::warning::未找到 sched_ext 符号，请检查 CONFIG_SCHED_CLASS_EXT"
           echo "产物校验通过"
 
       - name: 保存 ccache
