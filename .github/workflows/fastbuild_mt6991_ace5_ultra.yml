@@ -582,13 +582,19 @@ jobs:
           export PATH="$(pwd)/../clang18/bin:$(pwd)/../build-tools/bin:$PATH"
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
                CC=clang LD=ld.lld HOSTLD=ld.lld O=out net/core/skbuff.o || true
-          echo "--- 查找 symversions ---"
-          find . -maxdepth 4 -name "*symversions*" 2>/dev/null | grep -E "net/core|skbuff" | head -5
-          for f in $(find . -maxdepth 4 -name "*symversions*" 2>/dev/null | grep -E "net/core|skbuff"); do
-            echo "== $f"; cat "$f" | head -10
-          done
-          echo "--- 直接 grep alloc_skb ---"
-          grep -a "alloc_skb" $(find . -maxdepth 4 -name "*symversions*" 2>/dev/null) 2>/dev/null || echo "no symversions match"
+          echo "--- .cmd 文件（genksyms 的 CRC 存在这里）---"
+          ls -la out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null
+          CMD=$(ls out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null | head -1)
+          if [ -n "$CMD" ]; then
+            echo "== $CMD"
+            grep -a --text -n "alloc_skb" "$CMD" | head -5
+            echo "---- 展开后的类型串（截断 3000 字）----"
+            grep -a --text -o "alloc_skb[^;]*" "$CMD" | head -c 3000
+            echo
+          else
+            echo "未找到 .cmd，改为全盘找"
+            find . -name "*.cmd" -path "*net/core*" 2>/dev/null | head -5
+          fi
 
       - name: 构建内核
         if: inputs.verify_only != true
