@@ -268,8 +268,12 @@ echo "CONFIG_TMPFS_POSIX_ACL=y" >> "$DEFCONFIG_FILE"
 
 # 开启O2编译优化配置
 echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> "$DEFCONFIG_FILE"
-#跳过将uapi标准头安装到 usr/include 目录的不必要操作，节省编译时间
-echo "CONFIG_HEADERS_INSTALL=n" >> "$DEFCONFIG_FILE"
+# KSU preinit 需要 usr/include；上游 SUSFS 的 exec 钩子会调用 preinit 接口，开 susfs 时必须保留
+if [[ "$APPLY_SUSFS" == [yY] ]]; then
+  sed -i 's/^CONFIG_HEADERS_INSTALL=.*/CONFIG_HEADERS_INSTALL=y/' "$DEFCONFIG_FILE"
+else
+  sed -i 's/^CONFIG_HEADERS_INSTALL=.*/CONFIG_HEADERS_INSTALL=n/' "$DEFCONFIG_FILE"
+fi
 
 # 应用 CVE_2026_43499 修复补丁
 cd common

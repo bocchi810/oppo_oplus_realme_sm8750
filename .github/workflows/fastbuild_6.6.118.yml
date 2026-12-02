@@ -411,8 +411,15 @@ jobs:
           echo "CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y" >> ./common/arch/arm64/configs/gki_defconfig
           #禁用 defconfig 检查
           sed -i 's/check_defconfig//' ./common/build.config.gki
-          #跳过将uapi标准头安装到 usr/include 目录的不必要操作，节省编译时间
-          echo "CONFIG_HEADERS_INSTALL=n" >> ./common/arch/arm64/configs/gki_defconfig
+          # KSU 的 preinit 需要 usr/include（make headers_install），而 simonpunk 上游 SUSFS
+          # 的 fs/exec.c 钩子会调用 ksu_setup_preinit_file()/ksu_preinit_handle_post_execveat()，
+          # 关掉 headers 安装会导致 KSU 的 preinit.o 不编译、vmlinux 链接时 undefined symbol。
+          # 因此开 susfs 时保留 headers 安装；不开时仍关闭以省编译时间（顺带消除 kconfig 重复赋值告警）。
+          if [[ "${{ inputs.susfs_enable }}" == "true" ]]; then
+            sed -i 's/^CONFIG_HEADERS_INSTALL=.*/CONFIG_HEADERS_INSTALL=y/' ./common/arch/arm64/configs/gki_defconfig
+          else
+            sed -i 's/^CONFIG_HEADERS_INSTALL=.*/CONFIG_HEADERS_INSTALL=n/' ./common/arch/arm64/configs/gki_defconfig
+          fi
           # 应用 CVE_2026_43499 修复补丁
           cd common
           wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/cve-2026-43499-rtmutex-6.6.patch
