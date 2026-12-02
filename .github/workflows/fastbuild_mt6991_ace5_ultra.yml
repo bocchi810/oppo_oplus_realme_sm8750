@@ -575,6 +575,21 @@ jobs:
           path: build-config.txt
           if-no-files-found: ignore
 
+      - name: 诊断：输出 skbuff.o 的 modversions CRC（仅预检）
+        if: inputs.verify_only == true
+        run: |
+          cd kernel_workspace/common
+          export PATH="$(pwd)/../clang18/bin:$(pwd)/../build-tools/bin:$PATH"
+          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+               CC=clang LD=ld.lld HOSTLD=ld.lld O=out net/core/skbuff.o || true
+          echo "--- 查找 symversions ---"
+          find . -maxdepth 4 -name "*symversions*" 2>/dev/null | grep -E "net/core|skbuff" | head -5
+          for f in $(find . -maxdepth 4 -name "*symversions*" 2>/dev/null | grep -E "net/core|skbuff"); do
+            echo "== $f"; cat "$f" | head -10
+          done
+          echo "--- 直接 grep alloc_skb ---"
+          grep -a "alloc_skb" $(find . -maxdepth 4 -name "*symversions*" 2>/dev/null) 2>/dev/null || echo "no symversions match"
+
       - name: 构建内核
         if: inputs.verify_only != true
         run: |
