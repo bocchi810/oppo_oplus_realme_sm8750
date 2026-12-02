@@ -33,6 +33,10 @@ read -p "是否启用Re-Kernel？(y/n，默认：n): " APPLY_REKERNEL
 APPLY_REKERNEL=${APPLY_REKERNEL:-n}
 read -p "是否启用内核级基带保护？(y/n，默认：y): " APPLY_BBG
 APPLY_BBG=${APPLY_BBG:-y}
+read -p "是否移植官方风驰 scx 调度器？(y/n，默认：n，实验性：将以 sched_ext 取代 hmbird): " APPLY_SCX
+APPLY_SCX=${APPLY_SCX:-n}
+read -p "是否应用 hybridswap 空指针守卫补丁？(y/n，默认：y): " APPLY_HYBRIDSWAP_GUARD
+APPLY_HYBRIDSWAP_GUARD=${APPLY_HYBRIDSWAP_GUARD:-y}
 
 if [[ "$KSU_BRANCH" == "y" || "$KSU_BRANCH" == "Y" ]]; then
   KSU_TYPE="SukiSU Ultra"
@@ -59,6 +63,8 @@ echo "应用网络功能增强优化配置: $APPLY_BETTERNET"
 echo "应用 BBR 等算法: $APPLY_BBR"
 echo "应用 Droidspaces 容器支持: $APPLY_DROIDSPACES"
 echo "启用ADIOS调度器: $APPLY_ADIOS"
+echo "移植风驰 scx 调度器: $APPLY_SCX"
+echo "hybridswap 空指针守卫: $APPLY_HYBRIDSWAP_GUARD"
 echo "启用Re-Kernel: $APPLY_REKERNEL"
 echo "启用内核级基带保护: $APPLY_BBG"
 echo "===================="
@@ -163,6 +169,28 @@ if [[ "$KSU_BRANCH" == [kK] && "$APPLY_SUSFS" == [yY] ]]; then
   patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
 fi
 cd "$WORKDIR/kernel_workspace"
+
+# ===== 移植官方风驰 scx 调度器（sched_ext）=====
+if [[ "$APPLY_SCX" == [yY] ]]; then
+  echo ">>> 正在移植官方风驰 scx 调度器（sched_ext）..."
+  cd "$WORKDIR/kernel_workspace/common"
+  wget -q https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/other_patch/fengchi_scx_6.6.118.patch
+  patch -p1 --dry-run < fengchi_scx_6.6.118.patch
+  patch -p1 < fengchi_scx_6.6.118.patch
+  sed -i '/^CONFIG_HMBIRD_SCHED=/d' arch/arm64/configs/gki_defconfig
+  for c in CONFIG_SLIM_SCHED=y CONFIG_SCHED_CLASS_EXT=y; do
+    grep -q "^${c%%=*}=" arch/arm64/configs/gki_defconfig || echo "$c" >> arch/arm64/configs/gki_defconfig
+  done
+  for c in CONFIG_BPF_SYSCALL=y CONFIG_BPF_JIT=y CONFIG_DEBUG_INFO_BTF=y CONFIG_CGROUP_SCHED=y; do
+    grep -q "^${c%%=*}=" arch/arm64/configs/gki_defconfig || echo "$c" >> arch/arm64/configs/gki_defconfig
+  done
+  grep -E "^CONFIG_(SCHED_CLASS_EXT|SLIM_SCHED|HMBIRD_SCHED|BPF_SYSCALL|BPF_JIT|DEBUG_INFO_BTF)=" arch/arm64/configs/gki_defconfig
+  rm -f fengchi_scx_6.6.118.patch
+  echo ">>> 风驰 scx 调度器补丁应用完成"
+  cd "$WORKDIR/kernel_workspace"
+else
+  echo ">>> 未开启 scx，保持官方 hmbird 调度器"
+fi
 
 # ===== 应用 LZ4 & ZSTD 补丁 =====
 if [[ "$APPLY_LZ4" == "y" || "$APPLY_LZ4" == "Y" ]]; then
@@ -368,6 +396,19 @@ if [[ "$APPLY_BBG" == "y" || "$APPLY_BBG" == "Y" ]]; then
   cd ..
 fi
 
+# ===== 应用 hybridswap 空指针守卫（与 Actions 版对齐）=====
+if [[ "$APPLY_HYBRIDSWAP_GUARD" == [yY] ]]; then
+  echo ">>> 正在应用 hybridswap 空指针守卫..."
+  cd "$WORKDIR/kernel_workspace"
+  wget -q https://github.com/cctv18/oppo_oplus_realme_sm8750/raw/refs/heads/main/kernel-patches/0001-hybridswap-lpc-null-guard.patch
+  patch -p1 < 0001-hybridswap-lpc-null-guard.patch
+  grep -q "^CONFIG_KPROBES=y" ./common/arch/arm64/configs/gki_defconfig || echo "CONFIG_KPROBES=y" >> ./common/arch/arm64/configs/gki_defconfig
+  grep -q "^CONFIG_KALLSYMS_ALL=y" ./common/arch/arm64/configs/gki_defconfig || echo "CONFIG_KALLSYMS_ALL=y" >> ./common/arch/arm64/configs/gki_defconfig
+  cd common
+else
+  echo ">>> 跳过 hybridswap 空指针守卫"
+fi
+
 # ===== 禁用 defconfig 检查 =====
 echo ">>> 禁用 defconfig 检查..."
 sed -i 's/check_defconfig//' ./common/build.config.gki
@@ -438,6 +479,9 @@ if [[ "$APPLY_DROIDSPACES" == [sSeE] ]]; then
 fi
 if [[ "$APPLY_ADIOS" == "y" || "$APPLY_ADIOS" == "Y" ]]; then
   ZIP_NAME="${ZIP_NAME}-adios"
+fi
+if [[ "$APPLY_SCX" == [yY] ]]; then
+  ZIP_NAME="${ZIP_NAME}-scx"
 fi
 if [[ "$APPLY_REKERNEL" == "y" || "$APPLY_REKERNEL" == "Y" ]]; then
   ZIP_NAME="${ZIP_NAME}-rek"
