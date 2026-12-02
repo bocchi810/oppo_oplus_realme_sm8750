@@ -5191,7 +5191,7 @@ diff --git a/lib/lz4/lz4hc.c b/lib/lz4/lz4hc.c
 new file mode 100644
 --- /dev/null
 +++ b/lib/lz4/lz4hc.c
-@@ -0,0 +1,2806 @@
+@@ -0,0 +1,2809 @@
 +/*
 +    LZ4 HC - High Compression Mode of LZ4
 +    Copyright (C) 2011-2020, Yann Collet.
@@ -5269,6 +5269,9 @@ new file mode 100644
 +#define LZ4_OPT_NUM (1 << 12)
 +
 +/*===   Macros   ===*/
++/* 内核 include/linux/minmax.h 已定义 MIN/MAX，这里沿用 lz4.c 的写法先 undef，避免 -Wmacro-redefined */
++#undef MIN
++#undef MAX
 +#define MIN(a, b) ((a) < (b) ? (a) : (b))
 +#define MAX(a, b) ((a) > (b) ? (a) : (b))
 +

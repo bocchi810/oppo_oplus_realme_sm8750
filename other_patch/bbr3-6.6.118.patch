@@ -339,7 +339,7 @@ index fb6eae6..c149613 100644
  		info->tcpi_options |= TCPI_OPT_SYN_DATA;
  
 diff --git a/net/ipv4/tcp_bbr.c b/net/ipv4/tcp_bbr.c
-index 146792c..f4f477a 100644
+index 146792c..bc75bbb 100644
 --- a/net/ipv4/tcp_bbr.c
 +++ b/net/ipv4/tcp_bbr.c
 @@ -1,18 +1,19 @@
@@ -1495,7 +1495,7 @@ index 146792c..f4f477a 100644
  		break;
  	case BBR_PROBE_RTT:
  		bbr->pacing_gain = BBR_UNIT;
-@@ -1012,144 +970,1387 @@ static void bbr_update_gains(struct sock *sk)
+@@ -1012,144 +970,1390 @@ static void bbr_update_gains(struct sock *sk)
  	}
  }
  
@@ -1652,10 +1652,11 @@ index 146792c..f4f477a 100644
 +	u64 alpha, ce_ratio;
 +	u32 gain;
 +	bool want_ecn_alpha;
++	bool ecn_factor_on = bbr_param(sk, ecn_factor);
 +
 +	/* See if we should use ECN sender logic for this connection. */
 +	if (!bbr->ecn_eligible && bbr_can_use_ecn(sk) &&
-+	    bbr_param(sk, ecn_factor) &&
++	    ecn_factor_on &&
 +	    (bbr->min_rtt_us <= bbr_ecn_max_rtt_us ||
 +	     !bbr_ecn_max_rtt_us))
 +		bbr->ecn_eligible = 1;
@@ -1708,9 +1709,9 @@ index 146792c..f4f477a 100644
 +
 +/* Each round trip of BBR_BW_PROBE_UP, double volume of probing data. */
 +static void bbr_raise_inflight_hi_slope(struct sock *sk)
- {
++{
 +	struct tcp_sock *tp = tcp_sk(sk);
- 	struct bbr *bbr = inet_csk_ca(sk);
++	struct bbr *bbr = inet_csk_ca(sk);
 +	u32 growth_this_round, cnt;
 +
 +	/* Calculate "slope": packets S/Acked per inflight_hi increment. */
@@ -1755,8 +1756,8 @@ index 146792c..f4f477a 100644
 +{
 +	const struct bbr *bbr = inet_csk_ca(sk);
 +	u32 loss_thresh, ecn_thresh;
- 
--	bbr->full_bw = 0;   /* spurious slow-down; reset full pipe detection */
++	bool ecn_thresh_on = bbr_param(sk, ecn_thresh);
++
 +	if (rs->lost > 0 && rs->tx_in_flight) {
 +		loss_thresh = (u64)rs->tx_in_flight * bbr_param(sk, loss_thresh) >>
 +				BBR_SCALE;
@@ -1766,7 +1767,7 @@ index 146792c..f4f477a 100644
 +	}
 +
 +	if (rs->delivered_ce > 0 && rs->delivered > 0 &&
-+	    bbr->ecn_eligible && bbr_param(sk, ecn_thresh)) {
++	    bbr->ecn_eligible && ecn_thresh_on) {
 +		ecn_thresh = (u64)rs->delivered * bbr_param(sk, ecn_thresh) >>
 +				BBR_SCALE;
 +		if (rs->delivered_ce > ecn_thresh) {
@@ -1956,6 +1957,7 @@ index 146792c..f4f477a 100644
 +{
 +	struct bbr *bbr = inet_csk_ca(sk);
 +	u32 ecn_inflight_lo = ~0U;
++	bool ecn_factor_on = bbr_param(sk, ecn_factor);
 +
 +	/* We only use lower-bound estimates when not probing bw.
 +	 * When probing we need to push inflight higher to probe bw.
@@ -1964,7 +1966,7 @@ index 146792c..f4f477a 100644
 +		return;
 +
 +	/* ECN response. */
-+	if (bbr->ecn_in_round && bbr_param(sk, ecn_factor)) {
++	if (bbr->ecn_in_round && ecn_factor_on) {
 +		bbr_init_lower_bounds(sk, false);
 +		bbr_ecn_lower_bounds(sk, &ecn_inflight_lo);
 +	}
@@ -2554,7 +2556,7 @@ index 146792c..f4f477a 100644
 +
 +static void bbr_update_model(struct sock *sk, const struct rate_sample *rs,
 +			      struct bbr_context *ctx)
-+{
+ {
 +	bbr_update_congestion_signals(sk, rs, ctx);
 +	bbr_update_ack_aggregation(sk, rs);
 +	bbr_check_loss_too_high_in_startup(sk, rs);
@@ -2618,12 +2620,13 @@ index 146792c..f4f477a 100644
 +__bpf_kfunc void bbr_main(struct sock *sk, const struct rate_sample *rs)
 +{
 +	struct tcp_sock *tp = tcp_sk(sk);
-+	struct bbr *bbr = inet_csk_ca(sk);
+ 	struct bbr *bbr = inet_csk_ca(sk);
 +	struct bbr_context ctx = { 0 };
 +	bool update_model = true;
 +	u32 bw, round_delivered;
 +	int ce_ratio = -1;
-+
+ 
+-	bbr->full_bw = 0;   /* spurious slow-down; reset full pipe detection */
 +	round_delivered = bbr_update_round_start(sk, rs, &ctx);
 +	if (bbr->round_start) {
 +		bbr->rounds_since_probe =
@@ -2957,7 +2960,7 @@ index 146792c..f4f477a 100644
  	.get_info	= bbr_get_info,
  	.set_state	= bbr_set_state,
  };
-@@ -1160,10 +2361,11 @@ BTF_SET8_START(tcp_bbr_check_kfunc_ids)
+@@ -1160,10 +2364,11 @@ BTF_SET8_START(tcp_bbr_check_kfunc_ids)
  BTF_ID_FLAGS(func, bbr_init)
  BTF_ID_FLAGS(func, bbr_main)
  BTF_ID_FLAGS(func, bbr_sndbuf_expand)
@@ -2970,7 +2973,7 @@ index 146792c..f4f477a 100644
  BTF_ID_FLAGS(func, bbr_set_state)
  #endif
  #endif
-@@ -1198,5 +2400,12 @@ MODULE_AUTHOR("Van Jacobson <vanj@google.com>");
+@@ -1198,5 +2403,12 @@ MODULE_AUTHOR("Van Jacobson <vanj@google.com>");
  MODULE_AUTHOR("Neal Cardwell <ncardwell@google.com>");
  MODULE_AUTHOR("Yuchung Cheng <ycheng@google.com>");
  MODULE_AUTHOR("Soheil Hassas Yeganeh <soheil@google.com>");
