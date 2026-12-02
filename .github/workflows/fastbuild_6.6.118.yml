@@ -293,11 +293,12 @@ jobs:
           elif [[ ${{ github.event.inputs.ksu_type }} == "ksu" ]]; then
             echo "正在配置原版 KernelSU (tiann/KernelSU)..."
             KSU_REF="${{ github.event.inputs.ksu_ref }}"
-            # 开 susfs 时必须用与 susfs4oki 的 10_enable_susfs_for_ksu.patch 兼容的提交：
-            # 上游 main 自 2026-10-16 起重写了 core/init.c（late-load / lsm_hook /
-            # syscall_hook_manager / app_profile），补丁只能半套上，编译直接报 undeclared。
+            # 开 susfs 时必须用与 susfs4oki 的 10_enable_susfs_for_ksu.patch 兼容的提交。
+            # 按补丁 index 反查：kernel/Kbuild=19fa2989、kernel/feature/selinux_hide.c=1e4ee63d
+            # 同时成立的是 64833c00（2026-11-14, "Add LSM hook for inode_setxattr"）；
+            # 再往后 2026-11-22 起 selinux_hide.c 重构，补丁会有 5 个 hunk 失配。
             if [[ -z "$KSU_REF" && "${{ inputs.susfs_enable }}" == "true" ]]; then
-              KSU_REF="9f5966b4d534869fd72a79b3c6ea602e5eae3022"
+              KSU_REF="64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2"
               echo "susfs 已开启，KernelSU 回退到最后一个兼容提交 $KSU_REF"
             fi
             if [ -z "$KSU_REF" ]; then KSU_REF=main; fi
@@ -336,7 +337,7 @@ jobs:
             cd ./KernelSU
             # 补丁失败会留下「声明被删、调用还在」的半残源码，只在编译期才炸；先 dry-run 断言
             if ! patch -p1 -F 3 --dry-run < 10_enable_susfs_for_ksu.patch > /tmp/ksu_susfs_patch.log 2>&1; then
-              echo "::error::SUSFS KernelSU 补丁无法适配当前 KernelSU，拒绝产出半残内核"
+              echo "::error::SUSFS KernelSU 补丁无法适配当前 KernelSU，拒绝产出半残内核（可把 ksu_ref 设为 64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2，或改用 BakaSU）"
               grep -nE 'FAILED|does not apply|can.t find file' /tmp/ksu_susfs_patch.log || true
               exit 1
             fi
