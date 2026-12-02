@@ -564,6 +564,14 @@ jobs:
           fi
           echo "配置校验通过"
 
+      - name: 导出本次 .config（诊断用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-config
+          path: kernel_workspace/common/out/.config
+          if-no-files-found: ignore
+
       - name: 构建内核
         if: inputs.verify_only != true
         run: |
