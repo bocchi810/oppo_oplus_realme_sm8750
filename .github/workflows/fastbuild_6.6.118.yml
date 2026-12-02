@@ -292,15 +292,8 @@ jobs:
             patch -p2 -N -F 3 < apk_sign.patch || true
           elif [[ ${{ github.event.inputs.ksu_type }} == "ksu" ]]; then
             echo "正在配置原版 KernelSU (tiann/KernelSU)..."
+            # 不再强制回退：SUSFS 已切到 simonpunk 上游补丁，可直接配最新的 main
             KSU_REF="${{ github.event.inputs.ksu_ref }}"
-            # 开 susfs 时必须用与 susfs4oki 的 10_enable_susfs_for_ksu.patch 兼容的提交。
-            # 按补丁 index 反查：kernel/Kbuild=19fa2989、kernel/feature/selinux_hide.c=1e4ee63d
-            # 同时成立的是 64833c00（2026-11-14, "Add LSM hook for inode_setxattr"）；
-            # 再往后 2026-11-22 起 selinux_hide.c 重构，补丁会有 5 个 hunk 失配。
-            if [[ -z "$KSU_REF" && "${{ inputs.susfs_enable }}" == "true" ]]; then
-              KSU_REF="64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2"
-              echo "susfs 已开启，KernelSU 回退到最后一个兼容提交 $KSU_REF"
-            fi
             if [ -z "$KSU_REF" ]; then KSU_REF=main; fi
             echo "KernelSU 参考版本(ref): $KSU_REF"
             curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/$KSU_REF/kernel/setup.sh" | bash -s "$KSU_REF"
@@ -317,33 +310,36 @@ jobs:
         if: inputs.susfs_enable
         run: |
           cd kernel_workspace
+          SUSFS_BASE="https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/susfs"
           if [[ ${{ github.event.inputs.ksu_type }} != "none" ]]; then
-            echo "正在添加susfs补丁..."
-            git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}
-            wget https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
-            cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch ./common/
-            cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
-            cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+            echo "正在应用 simonpunk 上游 SUSFS（gki-android15-6.6）..."
+            wget -q "$SUSFS_BASE/50_add_susfs_in_gki-android15-6.6.patch" -O ./common/50_add_susfs.patch
+            wget -q "$SUSFS_BASE/fs/susfs.c" -O ./common/fs/susfs.c
+            wget -q "$SUSFS_BASE/include/linux/susfs.h" -O ./common/include/linux/susfs.h
+            wget -q "$SUSFS_BASE/include/linux/susfs_def.h" -O ./common/include/linux/susfs_def.h
+            wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
             cd ./common
-            patch -p1 -F 3 < 50_add_susfs_in_gki-${{ env.ANDROID_VERSION }}-${{ env.KERNEL_VERSION }}.patch || true
-            patch -p1 -N -F 3 < 69_hide_stuff.patch || true
+            echo "--- SUSFS 内核补丁校验 ---"
+            patch -p1 --dry-run < 50_add_susfs.patch
+            patch -p1 < 50_add_susfs.patch
+            patch -N -p1 -F 3 < 69_hide_stuff.patch || true
             cd ..
           else
             echo "已选择无内置KernelSU模式，跳过susfs配置..."
           fi
           if [[ ${{ github.event.inputs.ksu_type }} == "ksu" ]]; then
-            echo "正在为原版 KernelSU (tiann/KernelSU)添加补丁..."
-            cp ./susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch ./KernelSU/
+            echo "正在为原版 KernelSU(tiann) 最新 main 打 SUSFS 补丁..."
+            wget -q "$SUSFS_BASE/10_enable_susfs_for_ksu.patch" -O ./KernelSU/10_enable_susfs_for_ksu.patch
             cd ./KernelSU
             # 补丁失败会留下「声明被删、调用还在」的半残源码，只在编译期才炸；先 dry-run 断言
             if ! patch -p1 -F 3 --dry-run < 10_enable_susfs_for_ksu.patch > /tmp/ksu_susfs_patch.log 2>&1; then
-              echo "::error::SUSFS KernelSU 补丁无法适配当前 KernelSU，拒绝产出半残内核（可把 ksu_ref 设为 64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2，或改用 BakaSU）"
+              echo "::error::SUSFS 补丁与当前 KernelSU main 不兼容（上游结构又变了），拒绝产出半残内核；可改用 BakaSU，或把 ksu_ref 钉到兼容提交"
               grep -nE 'FAILED|does not apply|can.t find file' /tmp/ksu_susfs_patch.log || true
               exit 1
             fi
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch
           fi
-          
+
       - name: 应用lz4 1.10.0 & zstd 1.5.7补丁
         if: inputs.lz4_enable
         run: |

@@ -141,11 +141,8 @@ elif [[ "$KSU_BRANCH" == "n" || "$KSU_BRANCH" == "N" ]]; then
   patch -p2 -N -F 3 < apk_sign.patch || true
 elif [[ "$KSU_BRANCH" == "k" || "$KSU_BRANCH" == "K" ]]; then
   echo "正在配置原版 KernelSU (tiann/KernelSU)..."
-  # susfs4oki 的 10_enable_susfs_for_ksu.patch 只适配到 64833c00；开 susfs 时必须钉住
-  KSU_REF="64833c005eca6a8dc3d73ec2d37d84c37e0d9ad2"
-  if [[ "$APPLY_SUSFS" != [yY] ]]; then
-    KSU_REF="main"
-  fi
+  # SUSFS 已切到 simonpunk 上游补丁，可直接跟随最新的 main
+  KSU_REF="main"
   echo ">>> KernelSU ref: $KSU_REF"
   curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/$KSU_REF/kernel/setup.sh" | bash -s "$KSU_REF"
   cd ./KernelSU
@@ -155,27 +152,29 @@ else
   echo "已选择无内置KernelSU模式，跳过配置..."
 fi
 
-# ===== 克隆补丁仓库&应用 SUSFS 补丁 =====
+# ===== 应用 simonpunk 上游 SUSFS 补丁 =====
 cd "$WORKDIR/kernel_workspace"
 echo ">>> 应用 SUSFS&hook 补丁..."
 if [[ "$APPLY_SUSFS" == [yY] ]]; then
-  echo ">>> 克隆补丁仓库..."
-  git clone --depth=1 https://github.com/cctv18/susfs4oki.git susfs4ksu -b oki-android15-6.6
-  wget https://github.com/cctv18/oppo_oplus_realme_sm8650/raw/refs/heads/main/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
-  cp ./susfs4ksu/kernel_patches/50_add_susfs_in_gki-android15-6.6.patch ./common/
-  cp ./susfs4ksu/kernel_patches/fs/* ./common/fs/
-  cp ./susfs4ksu/kernel_patches/include/linux/* ./common/include/linux/
+  SUSFS_BASE="https://github.com/bocchi810/oppo_oplus_realme_sm8750/raw/refs/heads/main/susfs"
+  wget -q "$SUSFS_BASE/50_add_susfs_in_gki-android15-6.6.patch" -O ./common/50_add_susfs.patch
+  wget -q "$SUSFS_BASE/fs/susfs.c" -O ./common/fs/susfs.c
+  wget -q "$SUSFS_BASE/include/linux/susfs.h" -O ./common/include/linux/susfs.h
+  wget -q "$SUSFS_BASE/include/linux/susfs_def.h" -O ./common/include/linux/susfs_def.h
+  wget -q https://github.com/bocchi810/oppo_oplus_realme_sm8750/raw/refs/heads/main/other_patch/69_hide_stuff.patch -O ./common/69_hide_stuff.patch
   cd ./common
-  patch -p1 -F 3 < 50_add_susfs_in_gki-android15-6.6.patch || true
-  patch -p1 -F 3 < 69_hide_stuff.patch || true
+  patch -p1 --dry-run < 50_add_susfs.patch
+  patch -p1 < 50_add_susfs.patch
+  patch -N -p1 -F 3 < 69_hide_stuff.patch || true
+  cd "$WORKDIR/kernel_workspace"
 else
   echo ">>> 未开启susfs，跳过susfs补丁配置..."
 fi
-cd "$WORKDIR/kernel_workspace"
 if [[ "$KSU_BRANCH" == [kK] && "$APPLY_SUSFS" == [yY] ]]; then
-  cp ./susfs4ksu/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch ./KernelSU/
+  wget -q "https://github.com/bocchi810/oppo_oplus_realme_sm8750/raw/refs/heads/main/susfs/10_enable_susfs_for_ksu.patch" -O ./KernelSU/10_enable_susfs_for_ksu.patch
   cd ./KernelSU
-  patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch || true
+  patch -p1 -F 3 --dry-run < 10_enable_susfs_for_ksu.patch
+  patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch
 fi
 cd "$WORKDIR/kernel_workspace"
 
