@@ -642,18 +642,15 @@ jobs:
                KCFLAGS+=-O2 KCFLAGS+=-Wno-error Image
           ccache -s || true
 
-      - name: 导出 Module.symvers（ABI 对照用）
+      - name: ABI 对照（vmlinux.symvers vs 设备 vendor 模块）
         if: always()
         run: |
-          cp kernel_workspace/common/out/Module.symvers module-symvers.txt || true
-          wc -l module-symvers.txt || true
-      - name: 上传 Module.symvers
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: module-symvers
-          path: module-symvers.txt
-          if-no-files-found: ignore
+          set +e
+          SYM=kernel_workspace/common/out/vmlinux.symvers
+          [ -f "$SYM" ] || SYM=kernel_workspace/common/out/Module.symvers
+          ls -la "$SYM" 2>/dev/null
+          if [ ! -f "$SYM" ]; then echo "::warning::未找到 symvers 文件，跳过 ABI 对照"; exit 0; fi
+          python3 abi/compare.py "$SYM" abi/vendor_symbol_crcs.json
 
       - name: 校验产物
         if: inputs.verify_only != true
