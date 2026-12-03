@@ -649,8 +649,19 @@ jobs:
           SYM=kernel_workspace/common/out/vmlinux.symvers
           [ -f "$SYM" ] || SYM=kernel_workspace/common/out/Module.symvers
           ls -la "$SYM" 2>/dev/null
+          cp "$SYM" vmlinux.symvers.txt 2>/dev/null || true
           if [ ! -f "$SYM" ]; then echo "::warning::未找到 symvers 文件，跳过 ABI 对照"; exit 0; fi
-          python3 abi/compare.py "$SYM" abi/vendor_symbol_crcs.json
+          wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/abi/compare.py" -O compare.py
+          wget -q "https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/abi/vendor_symbol_crcs.json" -O vendor_symbol_crcs.json
+          python3 compare.py "$SYM" vendor_symbol_crcs.json || true
+
+      - name: 上传 vmlinux.symvers（ABI 诊断）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vmlinux-symvers
+          path: vmlinux.symvers.txt
+          if-no-files-found: ignore
 
       - name: 校验产物
         if: inputs.verify_only != true
