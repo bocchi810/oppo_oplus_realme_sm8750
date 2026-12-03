@@ -578,12 +578,13 @@ jobs:
       - name: 诊断：输出 skbuff.o 的 modversions CRC（仅预检）
         if: inputs.verify_only == true
         run: |
+          set +e
           cd kernel_workspace/common
           export PATH="$(pwd)/../clang18/bin:$(pwd)/../build-tools/bin:$PATH"
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
                CC=clang LD=ld.lld HOSTLD=ld.lld O=out net/core/skbuff.o || true
           echo "--- .cmd 文件（genksyms 的 CRC 存在这里）---"
-          ls -la out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null
+          ls -la out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null || true
           CMD=$(ls out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null | head -1)
           if [ -n "$CMD" ]; then
             echo "== $CMD"
