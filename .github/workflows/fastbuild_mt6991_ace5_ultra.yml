@@ -583,6 +583,11 @@ jobs:
           export PATH="$(pwd)/../clang18/bin:$(pwd)/../build-tools/bin:$PATH"
           make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
                CC=clang LD=ld.lld HOSTLD=ld.lld O=out net/core/skbuff.o || true
+          echo "--- symtypes（展开后的类型串）---"
+          make -j$(nproc --all) LLVM=1 ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+               CC=clang LD=ld.lld HOSTLD=ld.lld O=out KBUILD_SYMTYPES=1 net/core/skbuff.symtypes 2>/dev/null || true
+          ls -la out/net/core/skbuff.symtypes 2>/dev/null || true
+          grep -a -n "__alloc_skb" out/net/core/skbuff.symtypes 2>/dev/null | head -3
           echo "--- .cmd 文件（genksyms 的 CRC 存在这里）---"
           ls -la out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null || true
           CMD=$(ls out/net/core/.skbuff.o.cmd net/core/.skbuff.o.cmd 2>/dev/null | head -1)
