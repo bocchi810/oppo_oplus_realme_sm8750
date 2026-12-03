@@ -485,6 +485,16 @@ jobs:
             sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' security/Kconfig
           fi
 
+      - name: 补 sched_ext sysfs 兼容接口（/sys/kernel/sched_ext）
+        run: |
+          echo "正在补 sched_ext sysfs 接口（scx_lavd 等工具依赖）..."
+          cd kernel_workspace/common
+          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/kernel-patches/0002-sched-ext-sysfs-compat.patch
+          patch -p1 --dry-run < 0002-sched-ext-sysfs-compat.patch
+          patch -p1 < 0002-sched-ext-sysfs-compat.patch
+          rm -f 0002-sched-ext-sysfs-compat.patch
+          echo "sched_ext sysfs 兼容接口已应用"
+
       - name: 固定官方 KMI 版本串
         run: |
           cd kernel_workspace/common
@@ -655,6 +665,7 @@ jobs:
           strings out/arch/arm64/boot/Image | grep -m1 "hybridswap-lpc-guard"
           # 天玑 6.6.118 源码本身已带 sched_ext（CONFIG_SCHED_CLASS_EXT=y），这里确认它真的编进去了
           nm out/vmlinux | grep -q "scx_ops_enable" && echo "sched_ext(SCX) 已编入内核镜像" || echo "::warning::未找到 sched_ext 符号，请检查 CONFIG_SCHED_CLASS_EXT"
+          nm out/vmlinux | grep -q "scx_compat_sysfs_init" && echo "sched_ext sysfs 兼容接口已编入" || echo "::warning::未找到 sched_ext sysfs 兼容初始化"
           echo "产物校验通过"
 
       - name: 保存 ccache

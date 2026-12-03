@@ -518,6 +518,17 @@ jobs:
           grep -E "^CONFIG_(SCHED_CLASS_EXT|SLIM_SCHED|HMBIRD_SCHED|BPF_SYSCALL|BPF_JIT|DEBUG_INFO_BTF)=" arch/arm64/configs/gki_defconfig
           rm -f fengchi_scx_6.6.118.patch
 
+      - name: 补 sched_ext sysfs 兼容接口（/sys/kernel/sched_ext）
+        if: inputs.scx_enable
+        run: |
+          echo "正在补 sched_ext sysfs 接口（scx_lavd 等工具依赖）..."
+          cd kernel_workspace/common
+          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/kernel-patches/0002-sched-ext-sysfs-compat.patch
+          patch -p1 --dry-run < 0002-sched-ext-sysfs-compat.patch
+          patch -p1 < 0002-sched-ext-sysfs-compat.patch
+          rm -f 0002-sched-ext-sysfs-compat.patch
+          echo "sched_ext sysfs 兼容接口已应用"
+
       - name: 启用 Droidspaces 容器支持
         run: |
           if [[ "${{ github.event.inputs.droidspaces_enable }}" != "false" ]]; then
@@ -726,6 +737,7 @@ jobs:
           nm out/vmlinux | grep -E " (scx_|sched_ext_)[a-z_]*" | head -20
           strings out/vmlinux | grep -m1 "sched_ext" || true
           nm out/vmlinux | grep -q "scx_ops_enable" && echo "OK：sched_ext 已编入内核镜像" || { echo "ERROR：未找到 sched_ext 符号"; exit 1; }
+          nm out/vmlinux | grep -q "scx_compat_sysfs_init" && echo "OK：sched_ext sysfs 兼容接口已编入" || echo "::warning::未找到 sched_ext sysfs 兼容初始化"
 
       - name: 保存新的 ccache 缓存
         if: inputs.ccache_update || steps.ccache-restore.outputs.cache-hit != 'true'

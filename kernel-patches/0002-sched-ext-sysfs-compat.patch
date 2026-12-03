@@ -1,0 +1,94 @@
+--- a/kernel/sched/ext.c
++++ b/kernel/sched/ext.c
+@@ -3976,3 +3976,91 @@
+ 	return 0;
+ }
+ __initcall(register_ext_kfuncs);
++
++/********************************************************************************
++ * /sys/kernel/sched_ext compatibility interface
++ *
++ * This 6.6 backport only exposes sched_ext state through debugfs
++ * (/sys/kernel/debug/sched/ext).  Userspace schedulers (scx_lavd etc.) and the
++ * scx tooling expect the mainline sysfs layout, so mirror the read-only
++ * attributes here.  Purely additive: no kernel data structures are changed.
++ */
++#include <linux/kobject.h>
++#include <linux/sysfs.h>
++
++static struct kobject *scx_compat_kobj;
++
++static ssize_t scx_compat_state_show(struct kobject *kobj,
++				     struct kobj_attribute *attr, char *buf)
++{
++#ifdef CONFIG_SCHED_DEBUG
++	return sysfs_emit(buf, "%s\n", scx_ops_enable_state_str[scx_ops_enable_state()]);
++#else
++	return sysfs_emit(buf, "%s\n", scx_enabled() ? "enabled" : "disabled");
++#endif
++}
++
++static ssize_t scx_compat_ops_show(struct kobject *kobj,
++				   struct kobj_attribute *attr, char *buf)
++{
++	if (!scx_ops.name[0])
++		return sysfs_emit(buf, "\n");
++	return sysfs_emit(buf, "%s\n", scx_ops.name);
++}
++
++static ssize_t scx_compat_enabled_show(struct kobject *kobj,
++				       struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%d\n", scx_enabled() ? 1 : 0);
++}
++
++static ssize_t scx_compat_switch_all_show(struct kobject *kobj,
++					  struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%d\n", READ_ONCE(scx_switching_all) ? 1 : 0);
++}
++
++static ssize_t scx_compat_nr_rejected_show(struct kobject *kobj,
++					   struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%lld\n", (long long)atomic64_read(&scx_nr_rejected));
++}
++
++static struct kobj_attribute scx_compat_attr_state =
++	__ATTR(state, 0444, scx_compat_state_show, NULL);
++static struct kobj_attribute scx_compat_attr_ops =
++	__ATTR(ops, 0444, scx_compat_ops_show, NULL);
++static struct kobj_attribute scx_compat_attr_enabled =
++	__ATTR(enabled, 0444, scx_compat_enabled_show, NULL);
++static struct kobj_attribute scx_compat_attr_switch_all =
++	__ATTR(switch_all, 0444, scx_compat_switch_all_show, NULL);
++static struct kobj_attribute scx_compat_attr_nr_rejected =
++	__ATTR(nr_rejected, 0444, scx_compat_nr_rejected_show, NULL);
++
++static struct attribute *scx_compat_attrs[] = {
++	&scx_compat_attr_state.attr,
++	&scx_compat_attr_ops.attr,
++	&scx_compat_attr_enabled.attr,
++	&scx_compat_attr_switch_all.attr,
++	&scx_compat_attr_nr_rejected.attr,
++	NULL,
++};
++
++static const struct attribute_group scx_compat_group = {
++	.attrs = scx_compat_attrs,
++};
++
++static int __init scx_compat_sysfs_init(void)
++{
++	scx_compat_kobj = kobject_create_and_add("sched_ext", kernel_kobj);
++	if (!scx_compat_kobj)
++		return -ENOMEM;
++
++	if (sysfs_create_group(scx_compat_kobj, &scx_compat_group)) {
++		kobject_put(scx_compat_kobj);
++		scx_compat_kobj = NULL;
++		return -ENOMEM;
++	}
++	return 0;
++}
++late_initcall(scx_compat_sysfs_init);
