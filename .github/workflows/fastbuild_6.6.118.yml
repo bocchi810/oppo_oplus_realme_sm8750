@@ -75,11 +75,6 @@ on:
         required: true
         type: boolean
         default: 'true'
-      bbr3_enable:
-        description: '是否启用 BBRv3 拥塞控制算法(用 Google BBRv3 源码替换内核自带 BBRv1；开箱即可选 bbr，设默认仍需把 bbr_enable 选为 default)'
-        required: true
-        type: boolean
-        default: 'false'
       scx_enable:
         description: '是否移植官方风驰 scx 调度器(sched_ext；实验性：将以 sched_ext 取代 hmbird 调度器，可用 scx_lavd/scx_bpfland 等 BPF 调度器)'
         required: true
@@ -500,29 +495,6 @@ jobs:
               echo "CONFIG_DEFAULT_TCP_CONG=cubic" >> ./common/arch/arm64/configs/gki_defconfig
             fi
           fi
-
-      - name: 启用 BBRv3 拥塞控制算法
-        if: inputs.bbr3_enable
-        run: |
-          echo "正在启用 BBRv3（Google BBRv3，Linux 6.6 版移植）…"
-          cd kernel_workspace/common
-          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/bbr3-6.6.118.patch
-          patch -p1 --dry-run < bbr3-6.6.118.patch
-          patch -p1 < bbr3-6.6.118.patch
-          rm -f bbr3-6.6.118.patch
-          # BBRv3 需要 CA 私有区扩容，已由补丁改好；这里只补配置
-          grep -q "^CONFIG_TCP_CONG_ADVANCED=" arch/arm64/configs/gki_defconfig || echo "CONFIG_TCP_CONG_ADVANCED=y" >> arch/arm64/configs/gki_defconfig
-          sed -i '/^CONFIG_TCP_CONG_BBR=/d' arch/arm64/configs/gki_defconfig
-          echo "CONFIG_TCP_CONG_BBR=y" >> arch/arm64/configs/gki_defconfig
-          if [[ "${{ github.event.inputs.bbr_enable }}" == "default" ]]; then
-            sed -i '/^CONFIG_DEFAULT_TCP_CONG=/d' arch/arm64/configs/gki_defconfig
-            echo "CONFIG_DEFAULT_TCP_CONG=bbr" >> arch/arm64/configs/gki_defconfig
-          fi
-          # BBRv1 约 1200 行，BBRv3 约 2400 行，用它做落地校验
-          lines=$(wc -l < net/ipv4/tcp_bbr.c)
-          echo "tcp_bbr.c 行数: $lines"
-          [ "$lines" -gt 2000 ] || { echo "::error::BBRv3 未正确应用"; exit 1; }
-          grep -E "^CONFIG_(TCP_CONG_ADVANCED|TCP_CONG_BBR|DEFAULT_TCP_CONG)=" arch/arm64/configs/gki_defconfig
 
       - name: 移植风驰 scx 调度器（sched_ext）
         if: inputs.scx_enable

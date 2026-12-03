@@ -15,7 +15,6 @@ name: (MT6991) 一加 Ace 5 至尊版 6.6.118 OKI 内核构建
 #    - 不开启 CONFIG_BPF_STREAM_PARSER（MTK 会导致 WiFi/蓝牙异常，见 cctv18 提交 44557eb）
 #    - lz4 补丁追加 001-lz4-clearMake.patch（MTK 源码 lib/Makefile 布局差异）
 #    - SUSFS 使用 simonpunk 上游（vendored 到本仓库 susfs/），不再回退 KernelSU 版本
-#    - 支持 BBRv3（bbr3_enable，补丁为 MT6991 专用版）
 #    - 本源码已自带 sched_ext（CONFIG_SCHED_CLASS_EXT=y + SCHED_EXT=7），无需额外移植
 #    - 内置 hybridswap 空指针守卫（MT6991 oplus_bsp_hybridswap 在 stat==NULL 时写 NULL+0x18）
 # 4. 换机或 OTA 升级后：用 tools/kmi-info.sh 读出新的 uname -r，改 env KERNEL_NAME、
@@ -90,11 +89,6 @@ on:
           - 'false'
           - 'true'
           - 'default'
-      bbr3_enable:
-        description: '是否启用 BBRv3 拥塞控制(用 Google BBRv3 替换 BBRv1；设默认仍需 bbr_enable=default)'
-        required: true
-        type: boolean
-        default: 'false'
       droidspaces_enable:
         description: 'Droidspaces 容器支持(false/standard/extend)'
         required: true
@@ -447,27 +441,6 @@ jobs:
           else
             echo "CONFIG_DEFAULT_TCP_CONG=cubic" >> "$DEF"
           fi
-
-      - name: 启用 BBRv3 拥塞控制算法
-        if: inputs.bbr3_enable
-        run: |
-          echo "正在启用 BBRv3（Google BBRv3，天玑 6.6.118 适配）…"
-          cd kernel_workspace/common
-          wget -q https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/other_patch/bbr3-6.6.118-mt6991.patch
-          patch -p1 --dry-run < bbr3-6.6.118-mt6991.patch
-          patch -p1 < bbr3-6.6.118-mt6991.patch
-          rm -f bbr3-6.6.118-mt6991.patch
-          DEF=arch/arm64/configs/gki_defconfig
-          grep -q "^CONFIG_TCP_CONG_ADVANCED=" "$DEF" || echo "CONFIG_TCP_CONG_ADVANCED=y" >> "$DEF"
-          sed -i '/^CONFIG_TCP_CONG_BBR=/d' "$DEF"
-          echo "CONFIG_TCP_CONG_BBR=y" >> "$DEF"
-          if [[ "${{ github.event.inputs.bbr_enable }}" == "default" ]]; then
-            sed -i '/^CONFIG_DEFAULT_TCP_CONG=/d' "$DEF"
-            echo "CONFIG_DEFAULT_TCP_CONG=bbr" >> "$DEF"
-          fi
-          lines=$(wc -l < net/ipv4/tcp_bbr.c)
-          echo "tcp_bbr.c 行数: $lines"
-          [ "$lines" -gt 2000 ] || { echo "::error::BBRv3 未正确应用"; exit 1; }
 
       - name: Droidspaces 容器支持
         if: inputs.droidspaces_enable != 'false'

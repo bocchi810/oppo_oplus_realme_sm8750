@@ -33,8 +33,6 @@ read -p "是否启用Re-Kernel？(y/n，默认：n): " APPLY_REKERNEL
 APPLY_REKERNEL=${APPLY_REKERNEL:-n}
 read -p "是否启用内核级基带保护？(y/n，默认：y): " APPLY_BBG
 APPLY_BBG=${APPLY_BBG:-y}
-read -p "是否启用 BBRv3 拥塞控制算法？(y/n，默认：n，会替换内核自带 BBRv1): " APPLY_BBR3
-APPLY_BBR3=${APPLY_BBR3:-n}
 read -p "是否移植官方风驰 scx 调度器？(y/n，默认：n，实验性：将以 sched_ext 取代 hmbird): " APPLY_SCX
 APPLY_SCX=${APPLY_SCX:-n}
 read -p "是否应用 hybridswap 空指针守卫补丁？(y/n，默认：y): " APPLY_HYBRIDSWAP_GUARD
@@ -63,7 +61,6 @@ echo "应用 lz4&zstd 补丁: $APPLY_LZ4"
 echo "应用 lz4kd 补丁: $APPLY_LZ4KD"
 echo "应用网络功能增强优化配置: $APPLY_BETTERNET"
 echo "应用 BBR 等算法: $APPLY_BBR"
-echo "启用 BBRv3: $APPLY_BBR3"
 echo "应用 Droidspaces 容器支持: $APPLY_DROIDSPACES"
 echo "启用ADIOS调度器: $APPLY_ADIOS"
 echo "移植风驰 scx 调度器: $APPLY_SCX"
@@ -344,27 +341,6 @@ if [[ "$APPLY_BBR" == "y" || "$APPLY_BBR" == "Y" || "$APPLY_BBR" == "d" || "$APP
   fi
 fi
 
-# ===== 启用 BBRv3 拥塞控制算法 =====
-if [[ "$APPLY_BBR3" == [yY] ]]; then
-  echo ">>> 正在启用 BBRv3（Google BBRv3，Linux 6.6 移植）..."
-  cd "$WORKDIR/kernel_workspace/common"
-  wget -q https://github.com/bocchi810/oppo_oplus_realme_sm8750/raw/refs/heads/main/other_patch/bbr3-6.6.118.patch
-  patch -p1 --dry-run < bbr3-6.6.118.patch
-  patch -p1 < bbr3-6.6.118.patch
-  rm -f bbr3-6.6.118.patch
-  grep -q "^CONFIG_TCP_CONG_ADVANCED=" "$DEFCONFIG_FILE" || echo "CONFIG_TCP_CONG_ADVANCED=y" >> "$DEFCONFIG_FILE"
-  sed -i '/^CONFIG_TCP_CONG_BBR=/d' "$DEFCONFIG_FILE"
-  echo "CONFIG_TCP_CONG_BBR=y" >> "$DEFCONFIG_FILE"
-  if [[ "$APPLY_BBR" == "d" || "$APPLY_BBR" == "D" ]]; then
-    sed -i '/^CONFIG_DEFAULT_TCP_CONG=/d' "$DEFCONFIG_FILE"
-    echo "CONFIG_DEFAULT_TCP_CONG=bbr" >> "$DEFCONFIG_FILE"
-  fi
-  lines=$(wc -l < net/ipv4/tcp_bbr.c)
-  echo ">>> tcp_bbr.c 行数: $lines"
-  [ "$lines" -gt 2000 ] || { echo "!!! BBRv3 未正确应用，终止"; exit 1; }
-  cd "$WORKDIR/kernel_workspace"
-fi
-
 # ===== 启用 Droidspaces 容器支持 =====
 if [[ "$APPLY_DROIDSPACES" == [sSeE] ]]; then
   echo ">>> 正在添加 Droidspaces 容器支持..."
@@ -518,9 +494,6 @@ if [[ "$APPLY_ADIOS" == "y" || "$APPLY_ADIOS" == "Y" ]]; then
 fi
 if [[ "$APPLY_SCX" == [yY] ]]; then
   ZIP_NAME="${ZIP_NAME}-scx"
-fi
-if [[ "$APPLY_BBR3" == [yY] ]]; then
-  ZIP_NAME="${ZIP_NAME}-bbr3"
 fi
 if [[ "$APPLY_REKERNEL" == "y" || "$APPLY_REKERNEL" == "Y" ]]; then
   ZIP_NAME="${ZIP_NAME}-rek"
