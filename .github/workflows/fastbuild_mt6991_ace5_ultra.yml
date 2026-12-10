@@ -305,6 +305,35 @@ jobs:
           test -d ../common/drivers/kernelsu || { echo "::error::KernelSU 未写入 common/drivers/kernelsu"; exit 1; }
           grep -q "kernelsu" ../common/drivers/Makefile || { echo "::error::common/drivers/Makefile 未挂上 KernelSU"; exit 1; }
 
+      - name: 修复 KernelSU ksud 输入钩子函数声明
+        if: inputs.ksu_type != 'none'
+        run: |
+          cd kernel_workspace/common
+          KSU_DIR=drivers/kernelsu
+          KSUD_C="$KSU_DIR/runtime/ksud_integration.c"
+          test -f "$KSUD_C" || { echo "::error::找不到 $KSUD_C，KernelSU 目录结构与预期不符"; exit 1; }
+          # 先确认实现存在；这里只补函数原型，不伪造或删除运行逻辑。
+          python3 - "$KSU_DIR" "$KSUD_C" <<'PYFIX'
+          from pathlib import Path
+          import re
+          import sys
+          root = Path(sys.argv[1])
+          source = Path(sys.argv[2])
+          impl = re.compile(r'\bvoid\s+ksu_stop_input_hook_runtime\s*\(\s*void\s*\)\s*\{')
+          if not any(impl.search(p.read_text(errors='ignore')) for p in root.rglob('*.c')):
+              raise SystemExit('KernelSU 源码缺少 ksu_stop_input_hook_runtime() 的实现，当前分支不兼容')
+          s = source.read_text()
+          decl = 'void ksu_stop_input_hook_runtime(void);'
+          if decl not in s:
+              marker = '#define MAX_ARG_STRINGS'
+              if marker not in s:
+                  raise SystemExit('无法定位 ksud_integration.c 的 include/宏定义边界，停止自动修补')
+              s = s.replace(marker, decl + '\n\n' + marker, 1)
+              source.write_text(s)
+          PYFIX
+          grep -n 'ksu_stop_input_hook_runtime' "$KSUD_C"
+          echo "KernelSU ksud 函数声明兼容修复完成"
+
       - name: 应用 SUSFS 补丁
         if: inputs.susfs_enable && inputs.ksu_type != 'none'
         run: |
