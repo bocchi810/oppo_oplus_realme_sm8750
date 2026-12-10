@@ -1,7 +1,7 @@
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
 --- a/kernel/runtime/ksud_integration.c
 +++ b/kernel/runtime/ksud_integration.c
-@@ -472,11 +472,12 @@
+@@ -472,12 +472,13 @@
      if (*type == EV_KEY && *code == KEY_VOLUMEUP) {
          int val = *value;
          if (val) {
@@ -9,11 +9,12 @@ diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration
 +            // This preserves the volume-up fastbootd gesture counter.
 +            if (is_volumeup_enough(volumeup_pressed_count))
 +                return 0;
-             // key pressed
+             // key pressed, count it
              volumeup_pressed_count += 1;
 -            if (is_volumeup_enough(volumeup_pressed_count)) {
 -                ksu_stop_input_hook_runtime();
 -            }
          }
      }
+ 
      return 0;
