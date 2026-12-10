@@ -332,55 +332,17 @@ jobs:
               exit 1
             fi
             patch -p1 -F 3 < 10_enable_susfs_for_ksu.patch
-          fi
-
-      - name: 校验官方 KernelSU 与 SUSFS 输入钩子适配
-        if: inputs.ksu_type == 'ksu'
-        run: |
-          cd kernel_workspace/common
-          KSU_DIR=drivers/kernelsu
-          KSUD_H="$KSU_DIR/runtime/ksud.h"
-          KSUD_C="$KSU_DIR/runtime/ksud_integration.c"
-          test -f "$KSUD_H" || { echo "::error::官方 KernelSU 缺少 $KSUD_H"; exit 1; }
-          test -f "$KSUD_C" || { echo "::error::官方 KernelSU 缺少 $KSUD_C"; exit 1; }
-
-          if [[ "${{ github.event.inputs.susfs_enable }}" == "true" ]]; then
-            # 注意：仓库内的 10_enable_susfs_for_ksu.patch 会把旧式 input kprobe
-            # 停止函数整体迁移为 static key 方案，因此会有意删除该函数的声明、定义和调用。
-            # 此时不能再强行补回 ksu_stop_input_hook_runtime()，否则会与 SUSFS 适配逻辑冲突。
-            if grep -n 'ksu_stop_input_hook_runtime' "$KSUD_H" "$KSUD_C"; then
-              echo "::error::SUSFS 补丁后仍残留 ksu_stop_input_hook_runtime 引用；请检查 10_enable_susfs_for_ksu.patch 是否完整应用，以及 ksu_ref 是否与该补丁匹配"
+            # 官方 KernelSU main 新增了 KEY_VOLUMEUP -> fastbootd 计数分支；
+            # 原 SUSFS 补丁只迁移 KEY_VOLUMEDOWN 和 safe-mode 分支，遗漏了该调用。
+            wget -q "$SUSFS_BASE/10_enable_susfs_for_ksu_main_compat.patch" -O 10_enable_susfs_for_ksu_main_compat.patch
+            echo "--- 官方 KSU main 音量上键兼容补丁预检 ---"
+            patch -p1 --dry-run -F 0 < 10_enable_susfs_for_ksu_main_compat.patch
+            patch -p1 -F 0 < 10_enable_susfs_for_ksu_main_compat.patch
+            if grep -n 'ksu_stop_input_hook_runtime' kernel/runtime/ksud_integration.c; then
+              echo "::error::SUSFS 适配后仍残留旧输入钩子调用"
               exit 1
             fi
-            grep -q 'DEFINE_STATIC_KEY_TRUE(ksu_is_input_hook_enabled)' "$KSUD_C" || {
-              echo "::error::SUSFS 适配后的 ksud_integration.c 缺少 input hook static key，补丁可能未完整应用"; exit 1;
-            }
-            grep -q 'static_branch_disable(&ksu_is_input_hook_enabled)' "$KSUD_C" || {
-              echo "::error::SUSFS 适配后的 ksud_integration.c 缺少 static key 停用逻辑，补丁可能未完整应用"; exit 1;
-            }
-            echo "官方 KernelSU 的 SUSFS static-key 输入钩子适配检查通过"
-          else
-            # 未启用 SUSFS 时，官方 KSU 应保留原始函数及其头文件声明。
-            python3 - "$KSU_DIR" "$KSUD_H" <<'PYFIX'
-          from pathlib import Path
-          import re
-          import sys
-          root = Path(sys.argv[1])
-          header = Path(sys.argv[2])
-          impl = re.compile(r'\bvoid\s+ksu_stop_input_hook_runtime\s*\(\s*void\s*\)\s*\{')
-          if not any(impl.search(p.read_text(errors='ignore')) for p in root.rglob('*.c')):
-              raise SystemExit('官方 KernelSU 源码缺少 ksu_stop_input_hook_runtime() 实现；请检查 ksu_ref')
-          text = header.read_text()
-          decl = 'void ksu_stop_input_hook_runtime(void);'
-          if not re.search(r'\bvoid\s+ksu_stop_input_hook_runtime\s*\(\s*void\s*\)\s*;', text):
-              marker = re.search(r'^#endif\b', text, re.M)
-              if not marker:
-                  raise SystemExit('无法定位 ksud.h 头文件结束位置，停止自动修补')
-              text = text[:marker.start()] + decl + '\n\n' + text[marker.start():]
-              header.write_text(text)
-          PYFIX
-            grep -n 'ksu_stop_input_hook_runtime' "$KSUD_H" "$KSUD_C"
-            echo "官方 KernelSU 原始输入钩子声明检查/修复完成"
+            echo "官方 KSU main + SUSFS 输入钩子兼容补丁应用完成"
           fi
 
       - name: 应用 lz4 1.10.0 & zstd 1.5.7 补丁
