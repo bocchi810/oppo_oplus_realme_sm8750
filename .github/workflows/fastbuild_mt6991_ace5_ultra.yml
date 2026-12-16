@@ -56,7 +56,7 @@ on:
           - 'ksu'
           - 'none'
       ksu_ref:
-        description: '可选：钉住原版 KernelSU 的提交/标签（仅 ksu_type=KSU；留空跟随最新 main，不再自动回退）'
+        description: '可选：钉住原版 KernelSU 的提交/标签（仅 ksu_type=KSU；开启 SUSFS 且留空时使用已验证提交，否则跟随最新 main）'
         required: false
         type: string
         default: ''
@@ -291,8 +291,14 @@ jobs:
             patch -p2 -N -F 3 < apk_sign.patch || true
           else
             echo "正在配置原版 KernelSU ..."
-            # 不再强制回退：SUSFS 已切到 simonpunk 上游补丁，可直接配最新 main
             KSU_REF="${{ github.event.inputs.ksu_ref }}"
+            # SUSFS 的 10_enable_susfs_for_ksu.patch 只对固定 KSU 版本验证过。
+            # 开启 SUSFS 且用户没指定 ref 时，默认钉到已适配提交，避免上游 main 变动再次把构建卡死；
+            # 想追最新 main 时显式填 ksu_ref=main 即可。
+            if [ -z "$KSU_REF" ] && [ "${{ github.event.inputs.susfs_enable }}" == "true" ]; then
+              KSU_REF="6f02d30148555d8bed2ac4a2da8e8063013bfa59"
+              echo "SUSFS 已开启，使用已验证的 KernelSU 提交 $KSU_REF"
+            fi
             if [ -z "$KSU_REF" ]; then KSU_REF=main; fi
             curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/$KSU_REF/kernel/setup.sh" | bash -s "$KSU_REF"
             cd ./KernelSU

@@ -1,5 +1,5 @@
 diff --git a/kernel/Kbuild b/kernel/Kbuild
-index 19fa2989..4ee557a2 100644
+index 67075a04..d67766ac 100644
 --- a/kernel/Kbuild
 +++ b/kernel/Kbuild
 @@ -5,21 +5,7 @@ kernelsu-objs += feature/module_blacklist.o
@@ -24,7 +24,7 @@ index 19fa2989..4ee557a2 100644
  
  kernelsu-objs += infra/file_wrapper.o
  kernelsu-objs += infra/event_queue.o
-@@ -68,9 +54,6 @@ endif
+@@ -69,9 +55,6 @@ endif
  ifeq ($(CONFIG_KSU_DEBUG),y)
  ccflags-y += -DCONFIG_KSU_DEBUG=1
  endif
@@ -179,6 +179,7 @@ index 05888d7b..208e7f0e 100644
 +
  # Keep a new line here!! Because someone may append config
 diff --git a/kernel/core/init.c b/kernel/core/init.c
+index 7c4daa98..4ce2f0c1 100644
 --- a/kernel/core/init.c
 +++ b/kernel/core/init.c
 @@ -6,6 +6,7 @@
@@ -222,7 +223,7 @@ diff --git a/kernel/core/init.c b/kernel/core/init.c
  
  // workaround for A12-5.10 kernel
  // Some third-party kernel (e.g. linegaeOS) uses wrong toolchain, which supports
-@@ -75,7 +68,6 @@
+@@ -75,7 +68,6 @@ __attribute__((naked)) int __init kernelsu_init_early(void)
  #endif
  
  struct cred *ksu_cred;
@@ -230,7 +231,7 @@ diff --git a/kernel/core/init.c b/kernel/core/init.c
  
  #ifdef CONFIG_KSU_DEBUG
  bool allow_shell = true;
-@@ -87,38 +79,11 @@
+@@ -87,38 +79,11 @@ module_param(allow_shell, bool, 0);
  bool ksu_no_custom_rc = false;
  module_param_named(norc, ksu_no_custom_rc, bool, 0);
  
@@ -269,7 +270,7 @@ diff --git a/kernel/core/init.c b/kernel/core/init.c
  #ifdef CONFIG_KSU_DEBUG
      pr_alert("*************************************************************");
      pr_alert("**     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE    **");
-@@ -128,6 +93,7 @@
+@@ -128,6 +93,7 @@ int __init kernelsu_init(void)
      pr_alert("**     NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE NOTICE    **");
      pr_alert("*************************************************************");
  #endif
@@ -277,7 +278,7 @@ diff --git a/kernel/core/init.c b/kernel/core/init.c
      if (allow_shell) {
          pr_alert("shell is allowed at init!");
      }
-@@ -148,86 +114,48 @@
+@@ -148,86 +114,48 @@ int __init kernelsu_init(void)
          return ret;
      }
  
@@ -381,7 +382,7 @@ diff --git a/kernel/core/init.c b/kernel/core/init.c
  
      // Wait for any in-flight RCU readers (e.g. handler traversing allow_list)
      synchronize_rcu();
-@@ -240,11 +168,15 @@
+@@ -240,11 +168,15 @@ void __exit kernelsu_exit(void)
      ksu_allowlist_exit();
  
      ksu_shell_su_adb_only_exit();
@@ -2618,7 +2619,7 @@ index 5e2cfe11..f2f1f3f3 100644
 +#endif
 \ No newline at end of file
 diff --git a/kernel/hook/setuid_hook.c b/kernel/hook/setuid_hook.c
-index 208c9199..1f1e91be 100644
+index f178275a..1f1e91be 100644
 --- a/kernel/hook/setuid_hook.c
 +++ b/kernel/hook/setuid_hook.c
 @@ -11,6 +11,8 @@
@@ -2704,7 +2705,6 @@ index 208c9199..1f1e91be 100644
 -    if (unlikely(is_uid_manager(new_uid))) {
 -        spin_lock_irq(&current->sighand->siglock);
 -        ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
--        ksu_set_task_tracepoint_flag(current);
 -        spin_unlock_irq(&current->sighand->siglock);
 +static int handle_zygote_next_setresuid(uid_t ruid) {
 +    // Check if spawned process is isolated service first, and force to do umount if so
@@ -2715,6 +2715,7 @@ index 208c9199..1f1e91be 100644
 +        goto do_susfs_work;
 +    }
  
+-        ksu_mark_task(current, true);
 +    // - Since ksu maanger app uid is excluded in allow_list_arr, so ksu_uid_should_umount(manager_uid)
 +    //   will always return true, that's why we need to explicitly check if new_uid belongs to
 +    //   ksu manager.
@@ -2732,9 +2733,9 @@ index 208c9199..1f1e91be 100644
 -            ksu_seccomp_allow_cache(current->seccomp.filter, __NR_reboot);
 -            spin_unlock_irq(&current->sighand->siglock);
 -        }
--        ksu_set_task_tracepoint_flag(current);
+-        ksu_mark_task(current, true);
 -    } else {
--        ksu_clear_task_tracepoint_flag_if_needed(current);
+-        ksu_unmark_current();
 +    // - Check if spawned process is normal user app and needs to be umounted
 +    // - Now app_profile for webview_zygote is available in KernelSU manager
 +    if (likely(is_appuid(ruid) && ksu_uid_should_umount(ruid))) {
@@ -2815,7 +2816,7 @@ index be25a826..7f2870a8 100644
  extern bool ksu_no_custom_rc;
  
 diff --git a/kernel/manager/pkg_observer.c b/kernel/manager/pkg_observer.c
-index dc785e37..658fc18c 100644
+index 3b22cf72..923abee8 100644
 --- a/kernel/manager/pkg_observer.c
 +++ b/kernel/manager/pkg_observer.c
 @@ -8,6 +8,7 @@
@@ -2843,13 +2844,13 @@ index dc785e37..658fc18c 100644
  
  // Never scan from the fsnotify handler: fsnotify_mark_srcu and the rename's dir
 diff --git a/kernel/policy/allowlist.c b/kernel/policy/allowlist.c
-index 33cb5096..3d9bc3e8 100644
+index 0aa3c5f6..236f7437 100644
 --- a/kernel/policy/allowlist.c
 +++ b/kernel/policy/allowlist.c
-@@ -291,10 +291,7 @@ bool ksu_uid_should_umount(uid_t uid)
+@@ -349,10 +349,7 @@ bool __ksu_is_allow_uid_for_current(uid_t uid)
+ 
+ bool ksu_uid_should_umount(uid_t uid)
  {
-     struct app_profile *profile;
-     bool res;
 -    if (likely(ksu_is_manager_appid_valid()) && unlikely(ksu_get_manager_appid() == uid % PER_USER_RANGE)) {
 -        // we should not umount on manager!
 -        return false;
@@ -2859,7 +2860,7 @@ index 33cb5096..3d9bc3e8 100644
      return !__ksu_is_allow_uid(uid);
  #else
 diff --git a/kernel/policy/app_profile.c b/kernel/policy/app_profile.c
-index 10d03262..33cd6779 100644
+index ae8b84d8..33cd6779 100644
 --- a/kernel/policy/app_profile.c
 +++ b/kernel/policy/app_profile.c
 @@ -1,6 +1,3 @@
@@ -2948,7 +2949,7 @@ index 10d03262..33cd6779 100644
      memcpy(&cred->cap_permitted, &profile->capabilities.effective, sizeof(cred->cap_permitted));
      memcpy(&cred->cap_bset, &profile->capabilities.effective, sizeof(cred->cap_bset));
      if (profile->uid != 0) {
-@@ -204,16 +180,13 @@ int escape_with_root_profile(void)
+@@ -204,18 +180,13 @@ int escape_with_root_profile(void)
  
      commit_creds(cred);
  
@@ -2960,14 +2961,16 @@ index 10d03262..33cd6779 100644
          set_thread_flag(TIF_KSU_DISABLE_ESCAPE_WITH_ROOT);
      }
  
+-    rcu_read_lock();
 -    for_each_thread (p, t) {
--        ksu_set_task_tracepoint_flag(t);
+-        ksu_mark_task(t, true);
 -    }
+-    rcu_read_unlock();
 -
      setup_mount_ns(profile->namespaces);
      ksu_put_root_profile(profile);
      return 0;
-@@ -225,31 +198,16 @@ out_abort_creds:
+@@ -227,31 +198,16 @@ out_abort_creds:
      return ret;
  }
  
@@ -3276,7 +3279,7 @@ index 09384def..70c67562 100644
 +                             struct user_arg_ptr *envp, int *flags);
  #endif
 diff --git a/kernel/runtime/ksud_integration.c b/kernel/runtime/ksud_integration.c
-index a4fb4138..1a2fb61c 100644
+index 67cd9087..6083951d 100644
 --- a/kernel/runtime/ksud_integration.c
 +++ b/kernel/runtime/ksud_integration.c
 @@ -11,7 +11,6 @@
@@ -3470,7 +3473,7 @@ index a4fb4138..1a2fb61c 100644
  {
      struct file *file = fget(fd);
      if (!file) {
-@@ -488,12 +471,15 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
+@@ -494,12 +477,15 @@ int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code, int *v
  {
      if (*type == EV_KEY && *code == KEY_VOLUMEDOWN) {
          int val = *value;
@@ -3489,7 +3492,7 @@ index a4fb4138..1a2fb61c 100644
          }
      }
  
-@@ -508,12 +494,11 @@ bool ksu_is_safe_mode()
+@@ -530,12 +516,11 @@ bool ksu_is_safe_mode()
          return true;
      }
  
@@ -3506,7 +3509,7 @@ index a4fb4138..1a2fb61c 100644
  
      pr_info("volumedown_pressed_count: %d\n", volumedown_pressed_count);
      if (is_volumedown_enough(volumedown_pressed_count)) {
-@@ -526,66 +511,13 @@ bool ksu_is_safe_mode()
+@@ -548,66 +533,13 @@ bool ksu_is_safe_mode()
      return false;
  }
  
@@ -3535,8 +3538,7 @@ index a4fb4138..1a2fb61c 100644
 -}
 -
 -void ksu_execve_hook_ksud(const struct pt_regs *regs)
-+void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
- {
+-{
 -    const char __user *filename_user = (const char __user *)PT_REGS_SYSCALL_PARM1(regs);
 -    const char __user *const __user *argv_user = (const char __user *const __user *)PT_REGS_PARM2(regs);
 -
@@ -3553,7 +3555,8 @@ index a4fb4138..1a2fb61c 100644
 -
 -static long (*orig_sys_read)(const struct pt_regs *regs);
 -static long ksu_sys_read(const struct pt_regs *regs)
--{
++void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr)
+ {
 -    unsigned int fd = PT_REGS_SYSCALL_PARM1(regs);
 -    char __user **buf_ptr = (char __user **)&PT_REGS_PARM2(regs);
 -    size_t *count_ptr = (size_t *)&PT_REGS_PARM3(regs);
@@ -3577,7 +3580,7 @@ index a4fb4138..1a2fb61c 100644
      if (file) {
          if (is_init_rc(file)) {
              pr_info("stat init.rc");
-@@ -595,84 +527,20 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
+@@ -617,84 +549,20 @@ static long ksu_sys_fstat(const struct pt_regs *regs)
          fput(file);
      }
  
@@ -3598,7 +3601,10 @@ index a4fb4138..1a2fb61c 100644
 -        } else {
 -            pr_err("read statbuf 0x%lx failed", (unsigned long)st_size_ptr);
 -        }
--    }
++        extra = ksu_rc_len + module_rc_len;
++        *kstat_size_ptr = orig_size + extra;
++        pr_info("adding rc len: %lld -> %lld (static=%zu module=%zu)", orig_size, *kstat_size_ptr, ksu_rc_len, module_rc_len);
+     }
 -
 -    return ret;
 -}
@@ -3633,10 +3639,7 @@ index a4fb4138..1a2fb61c 100644
 -    static bool input_hook_stopped = false;
 -    if (input_hook_stopped) {
 -        return;
-+        extra = ksu_rc_len + module_rc_len;
-+        *kstat_size_ptr = orig_size + extra;
-+        pr_info("adding rc len: %lld -> %lld (static=%zu module=%zu)", orig_size, *kstat_size_ptr, ksu_rc_len, module_rc_len);
-     }
+-    }
 -    input_hook_stopped = true;
 -    schedule_work(&stop_input_hook_work);
  }
@@ -4067,7 +4070,7 @@ index 635ec01c..c7b28b86 100644
  int ksu_sulog_emit_grant_root(int retval, __u32 uid, __u32 euid, gfp_t gfp);
  
 diff --git a/kernel/supercall/dispatch.c b/kernel/supercall/dispatch.c
-index b2eca6e4..67d85b07 100644
+index b7daf617..917e2880 100644
 --- a/kernel/supercall/dispatch.c
 +++ b/kernel/supercall/dispatch.c
 @@ -8,6 +8,8 @@
@@ -4085,9 +4088,9 @@ index b2eca6e4..67d85b07 100644
  #include "infra/file_wrapper.h"
 -#include "hook/tp_marker.h"
  #include "policy/app_profile.h"
+ #include "policy/uid_policy.h"
  #include "sulog/event.h"
- #include "sulog/fd.h"
-@@ -49,19 +50,13 @@ static int do_get_info(void __user *arg)
+@@ -50,19 +51,13 @@ static int do_get_info(void __user *arg)
  
  #ifdef MODULE
      cmd.flags |= KSU_GET_INFO_FLAG_LKM;
@@ -4108,7 +4111,7 @@ index b2eca6e4..67d85b07 100644
          cmd.flags |= KSU_GET_INFO_FLAG_PREINIT;
      }
  #if KSU_IS_PR_BUILD
-@@ -84,17 +79,11 @@ static int do_get_info_legacy(void __user *arg)
+@@ -85,17 +80,11 @@ static int do_get_info_legacy(void __user *arg)
  
  #ifdef MODULE
      cmd.flags |= KSU_GET_INFO_FLAG_LKM;
@@ -4126,7 +4129,7 @@ index b2eca6e4..67d85b07 100644
  #if KSU_IS_PR_BUILD
      cmd.flags |= KSU_GET_INFO_FLAG_PR_BUILD;
  #endif
-@@ -125,12 +114,8 @@ static int do_report_event(void __user *arg)
+@@ -126,12 +115,8 @@ static int do_report_event(void __user *arg)
          services_started = false;
          if (!post_fs_data_lock) {
              post_fs_data_lock = true;
@@ -4141,7 +4144,7 @@ index b2eca6e4..67d85b07 100644
          }
          break;
      }
-@@ -138,12 +123,9 @@ static int do_report_event(void __user *arg)
+@@ -139,12 +124,9 @@ static int do_report_event(void __user *arg)
          static bool boot_complete_lock = false;
          if (!boot_complete_lock) {
              boot_complete_lock = true;
@@ -4157,7 +4160,7 @@ index b2eca6e4..67d85b07 100644
          }
          break;
      }
-@@ -397,7 +379,6 @@ static int do_set_app_profile(void __user *arg)
+@@ -416,7 +398,6 @@ static int do_set_app_profile(void __user *arg)
      ret = ksu_set_app_profile(&cmd.profile);
      if (!ret) {
          ksu_persistent_allow_list();
@@ -4165,7 +4168,7 @@ index b2eca6e4..67d85b07 100644
      }
      return ret;
  }
-@@ -480,49 +461,32 @@ static int do_manage_mark(void __user *arg)
+@@ -499,49 +480,32 @@ static int do_manage_mark(void __user *arg)
      }
  
      switch (cmd.operation) {
@@ -4236,7 +4239,7 @@ index b2eca6e4..67d85b07 100644
      }
      if (copy_to_user(arg, &cmd, sizeof(cmd))) {
          pr_err("manage_mark: copy_to_user failed\n");
-@@ -532,6 +496,95 @@ static int do_manage_mark(void __user *arg)
+@@ -551,6 +515,95 @@ static int do_manage_mark(void __user *arg)
      return 0;
  }
  
