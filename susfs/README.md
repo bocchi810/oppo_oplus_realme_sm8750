@@ -20,7 +20,7 @@ tiann/KernelSU main 的接口变化，在本仓库内做过最小适配（见下
 已验证（2026-12-02）：
 
 - `50_...patch` 在 6.6.118 OKI 源码上 `patch --dry-run` **0 失败**（cctv18 旧分支版本有 2 处失败）；
-- `10_...patch` 在 tiann/KernelSU `main`（091ed0a7）上 **0 失败**，因此不再需要把 KernelSU 回退到旧提交；
+- `10_...patch` 在 tiann/KernelSU `main`（091ed0a7）上 **0 失败**（2026-12-02 记录；上游后续变动见下）；
 - 叠加仓库自带的 `other_patch/69_hide_stuff.patch` 仍然 0 失败。
 
 已适配（2026-12-16）：
@@ -32,4 +32,5 @@ tiann/KernelSU main 的接口变化，在本仓库内做过最小适配（见下
   `patch -p1 -F3 --dry-run` 为 **0 失败**；
 - mt6991 的 `fastbuild_mt6991_ace5_ultra.yml` 在启用 SUSFS 且 `ksu_ref` 留空时，
   默认使用上述已验证提交，避免上游 main 再次变动导致构建被预检拦下。
-  需要追新时显式填 `ksu_ref=main`。
+  需要追新时显式填 `ksu_ref=main`；
+  2026-12-16 全量构建验证通过：workflow run `49756414094`。
